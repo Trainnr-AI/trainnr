@@ -14,6 +14,7 @@ the walk's acceptance, run by `tools/accept-task.py`.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -590,6 +591,28 @@ def is_legged(task_id: str) -> bool:
 
 
 LEGGED_SPEC_FILE = "legged-spec.json"
+
+
+def check_robot_moved(check: Mapping[str, Any]) -> str | None:
+    """Why a task's recorded check no longer judges the robot as it is:
+    the robot its identity names has been onboarded again since (it has
+    another stamp now), said with both stamps and what to do; None when it
+    is the same robot, or the record names none (#155). A training run
+    resolves the robot afresh, so this is about the check, not the run."""
+    recorded = str((check.get("identity") or {}).get("robot") or "")
+    if STAMP_SEPARATOR not in recorded:
+        return None
+    name = recorded.split(STAMP_SEPARATOR, 1)[0]
+    folder = find_bundle(name)
+    if folder is None:
+        return None
+    now = stamp(name, folder)
+    if now == recorded:
+        return None
+    return (
+        f"checked against {recorded}; {name} has been onboarded again since and is "
+        f"now {now}: check_task judges the task on it"
+    )
 
 
 def write_legged_spec(

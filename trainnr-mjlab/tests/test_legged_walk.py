@@ -23,6 +23,7 @@ class TheLeggedRobot(unittest.TestCase):
         from trainnr.bundles import locate  # noqa: PLC0415
 
         from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
+            IDENTIFIED,
             MODEL_DR_BASIS,
             legged_robot,
             legged_walk_env_cfg,
@@ -53,7 +54,10 @@ class TheLeggedRobot(unittest.TestCase):
             self.assertAlmostEqual(robot.init_state.pos[2], 0.28)
             self.assertAlmostEqual(robot.init_state.joint_pos["^left_knee$"], -0.4)
             self.assertEqual(robot.pose_std_standing["^left_knee$"], 0.15)
-            cfg, identity = legged_walk_env_cfg(robot)
+            cfg, identity = legged_walk_env_cfg(robot, law_dr_span=0.0)
+            spanned, spanned_identity = legged_walk_env_cfg(robot, law_dr_span=0.03)
+            with self.assertRaisesRegex(SystemExit, "fitted actuator bundle"):
+                legged_walk_env_cfg(robot, law_dr_span=IDENTIFIED)
             spec_fn = cfg.scene.entities["robot"].spec_fn
             planes = [
                 g
@@ -62,6 +66,20 @@ class TheLeggedRobot(unittest.TestCase):
             ]
             self.assertEqual(planes, [])  # the scene's floor left to mjlab's terrain
         self.assertEqual(identity["dr_basis"], MODEL_DR_BASIS)
+        # dr_span on the model's own actuators is drawn, not dropped (#150)
+        self.assertIn(
+            "±0.03 around the model's own actuators", spanned_identity["dr_basis"]
+        )
+        for name in ("model_gains", "model_torque", "model_damping", "model_friction"):
+            self.assertNotIn(name, cfg.events)
+            params = spanned.events[name].params
+            self.assertEqual(params["operation"], "scale")
+            span = (
+                params.get("ranges")
+                or params.get("kp_range")
+                or params.get("effort_limit_range")
+            )
+            self.assertEqual(span, (0.97, 1.03))
         self.assertTrue(identity["actuator"].startswith("biped-model-actuators@"))
         self.assertEqual(identity["head"], "pinned")
         self.assertEqual(
