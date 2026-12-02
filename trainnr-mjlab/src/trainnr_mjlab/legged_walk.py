@@ -77,6 +77,74 @@ from trainnr_mjlab.microduck_walk import (
 # robot's own content (its MJCF carries the gains), named as declared.
 MODEL_ACTUATORS = "{}-model-actuators@{}"
 MODEL_DR_BASIS = "none: the model's own actuators, declared, not identified"
+# `dr_span` on the model's own actuators (#150): each world's numbers drawn
+# at every reset within the span, around the model's as written.
+MODEL_SPAN_DR_BASIS = (
+    "declared span ±{span:g} around the model's own actuators (position gain, "
+    "velocity gain, torque limit; the driven joints' damping and friction loss), "
+    "drawn per world at each reset; declared, not identified"
+)
+
+
+def model_dr(
+    events: dict[str, Any], joints: tuple[str, ...], span: float | str | None
+) -> str:
+    """The model's own actuators randomized by a declared `span` (its
+    events added), or not at all for none; the run's `dr_basis` either way.
+    An identified span is a fitted bundle's, refused here by name."""
+    if span == IDENTIFIED:
+        raise SystemExit(
+            "an identified span is a fitted actuator bundle's; the model's own "
+            "actuators are declared: give dr_span as a fraction, or 0"
+        )
+    value = float(span or 0.0)
+    if not value:
+        return MODEL_DR_BASIS
+    events.update(model_actuator_dr_events(joints, value))
+    return MODEL_SPAN_DR_BASIS.format(span=value)
+
+
+def model_actuator_dr_events(
+    joints: tuple[str, ...], span: float
+) -> dict[str, EventTermCfg]:
+    """A walk on the model's own actuators, randomized by `span`: every
+    actuator's position and velocity gains and its torque limit, and the
+    driven joints' damping and dry friction, each scaled by its own draw in
+    [1 - span, 1 + span] per world at each reset (mjlab's own events)."""
+    scale = (1.0 - span, 1.0 + span)
+    actuators = SceneEntityCfg("robot")
+    driven = SceneEntityCfg("robot", joint_names=joints)
+    return {
+        "model_gains": EventTermCfg(
+            func=envs_mdp.dr.pd_gains,
+            mode="reset",
+            params={
+                "asset_cfg": actuators,
+                "kp_range": scale,
+                "kd_range": scale,
+                "operation": "scale",
+            },
+        ),
+        "model_torque": EventTermCfg(
+            func=envs_mdp.dr.effort_limits,
+            mode="reset",
+            params={
+                "asset_cfg": actuators,
+                "effort_limit_range": scale,
+                "operation": "scale",
+            },
+        ),
+        "model_damping": EventTermCfg(
+            func=envs_mdp.dr.joint_damping,
+            mode="reset",
+            params={"asset_cfg": driven, "ranges": scale, "operation": "scale"},
+        ),
+        "model_friction": EventTermCfg(
+            func=envs_mdp.dr.joint_friction,
+            mode="reset",
+            params={"asset_cfg": driven, "ranges": scale, "operation": "scale"},
+        ),
+    }
 
 
 @dataclass(frozen=True)
@@ -124,8 +192,9 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
 ) -> tuple[ManagerBasedRlEnvCfg, dict[str, str]]:
     """The walk cfg and its identity: robot stamp, actuator stamp, the
     law-DR basis and whether joints are held. `law_dr_span` is the
-    declared span around a BAM bundle's point fit (None or 0: none);
-    a walk on the model's own actuators has no law to randomise."""
+    declared span around a BAM bundle's point fit (None or 0: none), or,
+    on the model's own actuators, around the model's own gains, torque
+    limits, damping and friction (#150)."""
     cfg = make_velocity_env_cfg()
     if cfg.sim.mujoco.timestep != PHYSICS_DT:
         raise AssertionError(
@@ -339,7 +408,7 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
     if bam:
         events["bam_expansion"] = bam_expansion_event()
     if not bam:
-        dr_basis = MODEL_DR_BASIS
+        dr_basis = model_dr(events, robot.servo_joints, law_dr_span)
     elif law_pin_scale is not None:
         # The envelope probe: the law at a fixed offset from the fit.
         law_dr, dr_basis = bam_param_dr_event(

@@ -1842,6 +1842,7 @@ def _declared_task_detail(name: str) -> dict[str, Any] | None:
     project or no such task (the registry is asked next)."""
     from trainnr.project.kinds import ACCEPTANCE_FILE  # noqa: PLC0415
     from trainnr.project.task_ref import read_task_reference  # noqa: PLC0415
+    from trainnr.tasks.walks import check_robot_moved  # noqa: PLC0415
 
     project = _project_if_any()
     if project is None or "/" in name or name.startswith("."):
@@ -1866,6 +1867,9 @@ def _declared_task_detail(name: str) -> dict[str, Any] | None:
         with contextlib.suppress(OSError, ValueError):
             detail[label] = json.loads(path.read_text(encoding="utf-8"))
     if "check" not in detail:
+        detail["next"] = f"check_task({ref.name!r})"
+    elif stale := check_robot_moved(detail["check"]):
+        detail["check_stale"] = stale  # a new revision of the robot (#155)
         detail["next"] = f"check_task({ref.name!r})"
     return detail
 
