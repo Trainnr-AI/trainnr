@@ -287,9 +287,11 @@ class TheHeldJoints(unittest.TestCase):
     default pose (#100: a legged walk's pinned head)."""
 
     def test_the_target_moves_only_the_acting_joints(self) -> None:
+        from types import SimpleNamespace  # noqa: PLC0415
+
         import numpy as np  # noqa: PLC0415
 
-        from trainnr.deploy.manifest import Joints  # noqa: PLC0415
+        from trainnr.deploy.manifest import Action, Joints  # noqa: PLC0415
         from trainnr.deploy.runtime import Runtime  # noqa: PLC0415
 
         joints = Joints.of(
@@ -302,11 +304,20 @@ class TheHeldJoints(unittest.TestCase):
         )
         self.assertEqual(joints.acting, ("hip", "knee"))
         rt = object.__new__(Runtime)
+        rt.manifest = SimpleNamespace(action=Action.of({"scale": [0.5, 0.5]}))
         rt.default_pos = np.asarray(joints.default_pos)
         rt.scale = np.asarray([0.5, 0.5])
         rt.acted = np.array([joints.policy_order.index(j) for j in joints.acting])
         np.testing.assert_allclose(
             rt.target_of(np.array([1.0, -1.0])), [0.1, 0.7, -0.9]
+        )
+        # a policy trained with its targets inside the joints' ranges is run
+        # so (#158): the hip held at 0.5, the knee left free (no bound)
+        rt.manifest = SimpleNamespace(
+            action=Action.of({"scale": [0.5, 0.5], "target_range": [[-0.1, 0.5], None]})
+        )
+        np.testing.assert_allclose(
+            rt.target_of(np.array([1.0, -9.0])), [0.1, 0.5, -4.9]
         )
 
 

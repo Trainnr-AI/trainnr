@@ -21,6 +21,7 @@ class TheLeggedRobot(unittest.TestCase):
     def test_a_spec_becomes_the_robot_and_its_walk(self) -> None:
         import mujoco  # noqa: PLC0415
         from trainnr.bundles import locate  # noqa: PLC0415
+        from trainnr.tasks.walks import LEGGED_TARGETS  # noqa: PLC0415
 
         from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
             IDENTIFIED,
@@ -55,6 +56,19 @@ class TheLeggedRobot(unittest.TestCase):
             self.assertAlmostEqual(robot.init_state.joint_pos["^left_knee$"], -0.4)
             self.assertEqual(robot.pose_std_standing["^left_knee$"], 0.15)
             cfg, identity = legged_walk_env_cfg(robot, law_dr_span=0.0)
+            # the targets kept in the joints' ranges in training (#158); a
+            # spec without the key (a run trained before it) clips nothing
+            clipped = legged_robot({**spec, "targets": LEGGED_TARGETS})
+            self.assertEqual(clipped.target_ranges["^left_knee$"], (-2.0, 0.0))
+            self.assertNotIn("^neck_yaw$", clipped.target_ranges)  # pinned
+            self.assertEqual(robot.target_ranges, {})
+            clip_cfg, clip_identity = legged_walk_env_cfg(clipped, law_dr_span=0.0)
+            self.assertEqual(
+                clip_cfg.actions["joint_pos"].clip, dict(clipped.target_ranges)
+            )
+            self.assertEqual(clip_identity["targets"], LEGGED_TARGETS)
+            self.assertIsNone(cfg.actions["joint_pos"].clip)
+            self.assertNotIn("targets", identity)
             spanned, spanned_identity = legged_walk_env_cfg(robot, law_dr_span=0.03)
             with self.assertRaisesRegex(SystemExit, "fitted actuator bundle"):
                 legged_walk_env_cfg(robot, law_dr_span=IDENTIFIED)

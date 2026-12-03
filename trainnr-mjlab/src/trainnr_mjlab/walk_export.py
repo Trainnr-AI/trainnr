@@ -450,6 +450,7 @@ def _manifest(env: Any, ex: Export) -> dict[str, Any]:
             "scale": scale_list,
             "offset": default_pos,
             "clip": [-float(clip), float(clip)] if clip is not None else None,
+            **_target_range(joint_action),
         },
         Key.OBSERVATIONS: observations,
         Key.ONNX: {
@@ -475,6 +476,21 @@ def _manifest(env: Any, ex: Export) -> dict[str, Any]:
     if deploy.unitree is not None:
         manifest[Key.UNITREE] = asdict(deploy.unitree)
     return manifest
+
+
+def _target_range(joint_action: Any) -> dict[str, Any]:
+    """The per-joint bound the trained targets were clipped to (#158), in
+    the acting joints' order, none where a joint was left free; nothing
+    when the walk clipped no target."""
+    if joint_action.cfg.clip is None:
+        return {}
+    bounds = joint_action._clip[0].cpu().tolist()
+    return {
+        "target_range": [
+            [lo, hi] if math.isfinite(lo) and math.isfinite(hi) else None
+            for lo, hi in bounds
+        ]
+    }
 
 
 LIMITS_FILE = "limits.json"
