@@ -211,12 +211,15 @@ def _gains(values: list[float | None] | None) -> tuple[float, ...]:
 @dataclass(frozen=True)
 class Action:
     """joint position target = offset + scale * action, clipped first
-    when `clip` is set (a symmetric bound, rsl_rl's `clip_actions`)."""
+    when `clip` is set (a symmetric bound, rsl_rl's `clip_actions`); the
+    target then clipped to `target_range` when the policy trained so, one
+    [lo, hi] (or None) per acting joint (#158)."""
 
     scale: tuple[float, ...]
     offset: tuple[float, ...] = ()
     clip: tuple[float, float] | None = None
     kind: str = ""
+    target_range: tuple[tuple[float, float] | None, ...] = ()
 
     @classmethod
     def of(cls, raw: dict[str, Any]) -> Action:
@@ -226,6 +229,10 @@ class Action:
             offset=tuple(float(v) for v in raw.get("offset", ())),
             clip=(float(clip[0]), float(clip[1])) if clip is not None else None,
             kind=str(raw.get("kind", "")),
+            target_range=tuple(
+                (float(r[0]), float(r[1])) if r is not None else None
+                for r in raw.get("target_range") or ()
+            ),
         )
 
 

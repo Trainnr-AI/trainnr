@@ -180,6 +180,10 @@ class Runtime:
         pre-flight's recorder read it)."""
         target = self.default_pos.copy()
         target[self.acted] += self.scale * np.asarray(action, dtype=np.float64)
+        ranges = self.manifest.action.target_range
+        for k, bound in zip(self.acted, ranges, strict=False):
+            if bound is not None:  # as the policy trained (#158)
+                target[k] = min(max(target[k], bound[0]), bound[1])
         return target
 
     def step(self, target: np.ndarray, action: np.ndarray) -> None:

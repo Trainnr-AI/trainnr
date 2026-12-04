@@ -37,6 +37,7 @@ from mjlab.tasks.velocity import mdp
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 from trainnr.bundles.hashing import STAMP_SEPARATOR
+from trainnr.tasks.walks import LEGGED_TARGETS
 
 from trainnr_mjlab.actuator import BamActuatorCfg
 from trainnr_mjlab.dr import bam_param_dr_event
@@ -180,9 +181,12 @@ class LeggedRobot:
     pose_std_walking: Mapping[str, float] = field(
         default_factory=lambda: dict(POSE_STD_WALKING)
     )
+    # each driven joint's target clipped to its range in training (#158);
+    # empty for a run trained before it (its spec says nothing)
+    target_ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)
 
 
-def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear transcription
+def legged_walk_env_cfg(  # noqa: PLR0912, PLR0915 - the recipe's knobs; one linear transcription
     robot: LeggedRobot,
     *,
     play: bool = False,
@@ -283,6 +287,9 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
     joint_pos_action = cfg.actions["joint_pos"]
     assert isinstance(joint_pos_action, JointPositionActionCfg)
     joint_pos_action.scale = 1.0
+    if robot.target_ranges:
+        # the targets the robot's firmware would let through (#158)
+        joint_pos_action.clip = dict(robot.target_ranges)
     if robot.pinned:
         # pinned joints hold their default pose, out of the action
         joint_pos_action.actuator_names = (f"^(?!{'|'.join(robot.pinned)}).*",)
@@ -440,6 +447,8 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
         "dr_basis": dr_basis,
         "head": HEAD_PINNED if robot.pinned else HEAD_FREE,
     }
+    if robot.target_ranges:
+        identity["targets"] = LEGGED_TARGETS
     if limits:
         identity["limits"] = limits
     return cfg, identity
@@ -494,6 +503,7 @@ SPEC_KEYS = frozenset(
         "command",
         "dr_span",
         "limits",
+        "targets",
     }
 )
 # Above the stand keyframe's height, the reset's spread (m).
@@ -582,6 +592,18 @@ def legged_robot(spec: Mapping[str, Any]) -> LeggedRobot:
             },
         )
     command = spec.get("command") or {}
+    target_ranges = (
+        {
+            exact(n): (
+                float(model.jnt_range[names.index(n)][0]),
+                float(model.jnt_range[names.index(n)][1]),
+            )
+            for n in driven
+            if model.jnt_limited[names.index(n)]
+        }
+        if spec.get("targets") == LEGGED_TARGETS
+        else {}
+    )
     actuator = str(spec.get("actuator") or MODEL)
     limits = spec.get("limits") or {}
     if actuator.startswith(LIBRARY):  # a certified bundle in the library
@@ -613,4 +635,5 @@ def legged_robot(spec: Mapping[str, Any]) -> LeggedRobot:
         ang_vel_z=tuple(command.get("ang_vel_z", ANG_VEL_Z)),
         pose_std_standing=widths(POSE_STD_STANDING, POSE_STD_FALLBACK[0]),
         pose_std_walking=widths(POSE_STD_WALKING, POSE_STD_FALLBACK[1]),
+        target_ranges=target_ranges,
     )

@@ -238,6 +238,11 @@ def walk_robots() -> tuple[str, ...]:
 
 LEGGED_FAMILY = "legged-walk"
 LEGGED_RIG = "legged"  # the trainer's walk for a declared spec (trainnr_mjlab)
+# Every driven joint's target clipped to the joint's range in training (#158):
+# the targets the robot's firmware would let through, so pre-flight's check
+# of the deployment's targets is met by the policy as trained. A run whose
+# spec lacks the key trained without it, and is rebuilt without it.
+LEGGED_TARGETS = "within the joints' ranges"
 MODEL_ACTUATORS = "model"  # the model's own actuators, declared, not identified
 # The keyframe a robot stands in, by name (any case), before the first.
 STAND_KEYFRAMES = ("home", "stand")
@@ -431,6 +436,7 @@ def resolve_legged(spec: LeggedWalkSpec) -> tuple[dict[str, Any], Path, Any]:
         or None,
         "dr_span": spec.dr_span,
         "limits": limits,
+        "targets": LEGGED_TARGETS,
     }
     return resolved, bundle_dir, model
 

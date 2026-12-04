@@ -27,9 +27,15 @@ action  = onnx(obs)                                      # width onnx.output_wid
 action  = clip(action, action.clip) if action.clip       # rsl_rl's clip_actions
 target  = joints.default_pos                              # every joint at home, then
 target[acting] += action.scale * action                  # the acting joints moved
+target[acting] = clip(target[acting], action.target_range)  # when present (below)
 ctrl[joints.action_to_ctrl[i]] = target[i]               # then decimation physics steps
 last_action = action                                     # clipped, unscaled
 ```
+
+`action.target_range` (*added 2026-12-04, #158*): a legged walk trains
+with each driven joint's target clipped to the joint's range, the targets
+a robot's firmware lets through, and a runtime clips them the same way; a
+manifest without the key clips nothing, as before.
 
 `acting` are the indices in `policy_order` of `joints.action_joints`, or
 every joint when the key is absent: a policy that drives only some joints
@@ -58,7 +64,7 @@ runtime ticks at `control.control_hz`, that is every
 | `certificate` | the evaluation the deployment cites; the gate compares against it | |
 | `control` | `physics_timestep_s`, `decimation`, `control_hz` (rounded, for printing), `episode_length_s` | yes |
 | `joints` | below | yes |
-| `action` | `kind`, `scale` (one per acting joint), `offset`, `clip` (`[lo, hi]` or null) | yes |
+| `action` | `kind`, `scale` (one per acting joint), `offset`, `clip` (`[lo, hi]` or null), and `target_range` when the policy trained with its targets clipped: one `[lo, hi]` per acting joint (rad) or null for a joint left free | yes |
 | `observations` | below, in concatenation order | yes |
 | `onnx` | `file`, `input` and `output` tensor names, `input_width`, `output_width`, `normalization` (always "folded into the graph": feed raw terms), `export_check_max_abs_diff` | yes |
 | `scene` | `file`, `meshes`, `terrain`, `floor` (the trained floor's size, condim, priority, friction) | yes |
