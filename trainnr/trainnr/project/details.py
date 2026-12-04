@@ -822,7 +822,13 @@ def _task(project: Project, root: Path, artifact: Artifact) -> list[Section]:
         )
     ]
     if (root / ACCEPTANCE_FILE).is_file():
-        sections.append(_acceptance(read_json(root / ACCEPTANCE_FILE)))
+        check = read_json(root / ACCEPTANCE_FILE)
+        sections.append(_acceptance(check))
+        from trainnr.tasks.walks import check_robot_moved  # noqa: PLC0415
+
+        stale = check_robot_moved(check)
+        if stale:  # the robot was onboarded again since (#155): said first
+            sections[-1]["rows"].insert(0, ["stale", stale])
     else:
         sections.append(
             _kv(

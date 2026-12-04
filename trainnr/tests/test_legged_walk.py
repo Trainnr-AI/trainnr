@@ -140,6 +140,46 @@ class TheLeggedWalk(_InAProject):
         ok = declare("walk", robot="biped", actuator="model", pinned_joints=["neck.*"])
         self.assertEqual(ok["status"], "done", ok)
 
+    def test_a_check_judged_on_an_earlier_revision_says_so(self) -> None:
+        """A task names its robot by name; onboarded again, the robot has a
+        new stamp, and the recorded check judged the old one: describe_task
+        says so with both stamps and points at check_task (#155)."""
+        import json  # noqa: PLC0415
+        import re  # noqa: PLC0415
+
+        from trainnr import mcp_server  # noqa: PLC0415
+        from trainnr.bundles.hashing import stamp  # noqa: PLC0415
+        from trainnr.bundles.locate import find_bundle  # noqa: PLC0415
+
+        self._onboard("biped", biped_xml())
+        out = mcp_server.create_task(
+            "legged-walk", "w", {"robot": "biped", "actuator": "model"}
+        )
+        self.assertEqual(out["status"], "done", out)
+        first = stamp("biped", find_bundle("biped"))
+        check = {"accepted": True, "identity": {"robot": first}}
+        (self.project.folder("tasks") / "w" / "acceptance.json").write_text(
+            json.dumps(check)
+        )
+        self.assertNotIn("check_stale", mcp_server.describe_task("w"))
+        heavier = re.sub(
+            r'mass="([0-9.]+)"',
+            lambda m: f'mass="{float(m[1]) * 1.1:g}"',
+            biped_xml(),
+            count=1,
+        )
+        source = self.root / "src-biped-2"
+        source.mkdir()
+        (source / "scene.xml").write_text(heavier)
+        self.assertEqual(
+            mcp_server.onboard_robot(str(source / "scene.xml"), "biped")["status"],
+            "done",
+        )
+        detail = mcp_server.describe_task("w")
+        self.assertIn(f"checked against {first}", detail["check_stale"])
+        self.assertIn(stamp("biped", find_bundle("biped")), detail["check_stale"])
+        self.assertEqual(detail["next"], "check_task('w')")
+
     def test_a_stand_pose_outside_the_ranges_is_refused(self) -> None:
         from trainnr import mcp_server  # noqa: PLC0415
 
