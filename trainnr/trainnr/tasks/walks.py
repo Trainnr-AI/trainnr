@@ -14,7 +14,8 @@ the walk's acceptance, run by `tools/accept-task.py`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -268,7 +269,11 @@ class LeggedWalkSpec:
     to microduck's (`lin_vel_x`, `lin_vel_y`, `ang_vel_z`). `limits` says
     what breaking the robot's limits over several joints does in training,
     when its bundle declares them (`limits.json`, #121): `terminate` (the
-    default) ends the episode, `cost` pays for it, `off` ignores them."""
+    default) ends the episode, `cost` pays for it, `off` ignores them.
+    `track_lin_std` and `track_ang_std` are the velocity rewards' widths
+    (m/s, rad/s): unset (0), microduck's when the task keeps microduck's
+    commands, else half the fastest speed and turn its commands ask for,
+    never wider than microduck's (#146)."""
 
     robot: str = ""
     actuator: str = ""
@@ -286,9 +291,16 @@ class LeggedWalkSpec:
     terrain: str = "flat"
     episode_s: float = DEFAULT_EPISODE_S
     trials: int = DEFAULT_TRIALS
+    track_lin_std: float = 0.0
+    track_ang_std: float = 0.0
 
     def __post_init__(self) -> None:
         WalkSpec(self.dr_span, self.terrain, self.episode_s, self.trials)
+        for name in ("track_lin_std", "track_ang_std"):
+            if getattr(self, name) < 0:
+                raise ValueError(
+                    f"{name} is a width, 0 or more, got {getattr(self, name)}"
+                )
         for name in ("reset_z", "lin_vel_x", "lin_vel_y", "ang_vel_z"):
             value = getattr(self, name)
             if value and (len(value) != PAIR or value[0] > value[1]):
@@ -436,9 +448,91 @@ def resolve_legged(spec: LeggedWalkSpec) -> tuple[dict[str, Any], Path, Any]:
         or None,
         "dr_span": spec.dr_span,
         "limits": limits,
+        "tracking": tracking_widths(spec),
         "targets": LEGGED_TARGETS,
     }
     return resolved, bundle_dir, model
+
+
+# The velocity rewards, exp(-error² / std²) (mjlab's track_linear_velocity
+# and track_angular_velocity), at microduck's widths and commands: the
+# recipe a legged walk inherits (`trainnr_mjlab.microduck_walk`, pinned by
+# its test). A robot whose commands all sit inside the width earns most of
+# the term standing still, and learns to stand (#146).
+MICRODUCK_LIN_STD = math.sqrt(0.1)
+MICRODUCK_ANG_STD = math.sqrt(0.5)
+MICRODUCK_COMMANDS = {
+    "lin_vel_x": (-0.4, 0.4),
+    "lin_vel_y": (-0.3, 0.3),
+    "ang_vel_z": (-1.0, 1.0),
+}
+# The width a task's own commands get: this share of their fastest speed.
+WIDTH_OF_REACH = 0.5
+# Above this share of a tracking term, standing still is said to win it.
+STANDING_WINS = 0.5
+_GRID = 201  # points per axis the standing share is averaged over
+
+
+def _reach(ranges: Sequence[tuple[float, float]]) -> float:
+    return max((abs(v) for lo_hi in ranges for v in lo_hi), default=0.0)
+
+
+def standing_share(ranges: Sequence[tuple[float, float]], std: float) -> float:
+    """What standing still earns of a tracking term, averaged over commands
+    drawn uniformly from `ranges` (one per axis, independent, as mjlab's
+    velocity command draws them): the mean of exp(-|command|² / std²)."""
+    import numpy as np  # noqa: PLC0415
+
+    share = 1.0
+    for lo, hi in ranges:
+        values = np.linspace(lo, hi, _GRID)
+        share *= float(np.mean(np.exp(-(values**2) / std**2)))
+    return share
+
+
+def tracking_widths(spec: LeggedWalkSpec) -> dict[str, Any]:
+    """The velocity rewards' widths a legged walk trains with, why, and
+    what standing still earns of each under its commands (#146)."""
+    commands = {
+        k: tuple(getattr(spec, k)) or MICRODUCK_COMMANDS[k] for k in MICRODUCK_COMMANDS
+    }
+    linear = (commands["lin_vel_x"], commands["lin_vel_y"])
+    angular = (commands["ang_vel_z"],)
+    own = any(getattr(spec, k) for k in MICRODUCK_COMMANDS)
+
+    def width(given: float, reach: float, microduck: float) -> tuple[float, str]:
+        if given:
+            return given, "declared"
+        if not own or not reach:
+            return microduck, "microduck's"
+        scaled = min(microduck, WIDTH_OF_REACH * reach)
+        return round(scaled, 6), f"half the commands' reach {reach:g}"
+
+    lin_std, lin_basis = width(spec.track_lin_std, _reach(linear), MICRODUCK_LIN_STD)
+    ang_std, ang_basis = width(spec.track_ang_std, _reach(angular), MICRODUCK_ANG_STD)
+    standing = {
+        "track_linear_velocity": round(standing_share(linear, lin_std), 3),
+        "track_angular_velocity": round(standing_share(angular, ang_std), 3),
+    }
+    out: dict[str, Any] = {
+        "lin_std": lin_std,
+        "ang_std": ang_std,
+        "basis": f"linear: {lin_basis}; angular: {ang_basis}",
+        "standing_still_earns": standing,
+    }
+    # microduck's own commands and widths are the recipe that walks; a task
+    # that declares its own is told when standing would win a term
+    declared = own or spec.track_lin_std or spec.track_ang_std
+    won = [t for t, share in standing.items() if share > STANDING_WINS and declared]
+    if won:
+        out["warning"] = (
+            "; ".join(
+                f"standing still earns {standing[t]:.0%} of {t} under these commands"
+                for t in won
+            )
+            + ": a robot for which moving costs anything can learn to stand (#146)"
+        )
+    return out
 
 
 LIMITS_MODES = ("terminate", "cost", "off")

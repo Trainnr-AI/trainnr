@@ -188,6 +188,11 @@ def review_walk(  # noqa: PLR0913 - the review's inputs and its two seams
         if accepted
         else [f"the learnability smoke exited {result.returncode}; see acceptance.log"]
     )
+    tracking = (
+        json.loads(Path(legged_spec).read_text()).get("tracking") or {}
+        if legged_spec
+        else {}
+    )
     _write_walk_verdict(
         project,
         folder,
@@ -200,6 +205,8 @@ def review_walk(  # noqa: PLR0913 - the review's inputs and its two seams
         reasons=reasons,
         identity=identity,
         log=log_path.name,
+        # accepted, and said: standing still would win a tracking term (#146)
+        warnings=[tracking["warning"]] if tracking.get("warning") else [],
     )
     return accepted
 
@@ -319,6 +326,7 @@ def _write_walk_verdict(  # noqa: PLR0913 - the verdict's fields, each named
     reasons: list[str],
     identity: dict,
     log: str | None,
+    warnings: list[str] | None = None,
 ) -> None:
     """The walk verdict on disk — atomic, like the index, and the index
     rewritten so the Studio sees it the moment the job ends."""
@@ -334,6 +342,10 @@ def _write_walk_verdict(  # noqa: PLR0913 - the verdict's fields, each named
         "judged": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "log": log,
     }
+    if warnings:
+        record["warnings"] = warnings
+        for warning in warnings:
+            print(f"WARNING: {warning}", flush=True)
     if log is not None:
         word = "ACCEPTED" if accepted else "REJECTED"
         print(f"{word}: {ref.stamp} — {gate}", flush=True)
