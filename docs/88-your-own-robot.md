@@ -192,7 +192,11 @@ walk on commands of its own gets half their fastest speed and turn, never
 wider than microduck's: a slow robot whose every command sits inside a wide
 width earns most of the reward standing still, and learns to stand.
 `create_task` and `check_task` say what standing still would earn of each
-term, and warn when it is more than half. A task names its robot by
+term, and warn when it is more than half. A task's own commands are the only ones
+drawn, in training and in its evaluation: mjlab's forward-only worlds
+(0.3 m/s forward or more, whatever the range) are off, and its standing
+worlds (a zero command) are kept only when zero is inside every range, so a
+standing task (every range `[0, 0]`) is commanded zero throughout. A task names its robot by
 name, so onboarding the robot again changes what the task trains on:
 `describe_task` then says the recorded check judged the earlier revision, and
 `check_task` judges it again. Each driven joint's target is clipped to the

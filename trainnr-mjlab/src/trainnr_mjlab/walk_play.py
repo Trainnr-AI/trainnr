@@ -43,6 +43,46 @@ from trainnr_mjlab.walks import (
 VISER_HOST = "127.0.0.1"
 
 
+# mjlab's viser joystick starts each axis's "Max" slider at the range's top,
+# on a slider bounded to [0.1, 10]: a range that tops out below 0.1 (a
+# standing task's [0, 0], a forward walk's 0.05) ended the job before the
+# first frame (#161).
+SLIDER_MIN_REACH = 0.1
+TWIST_AXES = ("lin_vel_x", "lin_vel_y", "ang_vel_z")
+
+
+def command_sliders_that_fit(env: Any) -> None:
+    """The twist term's viser panel built over ranges at least
+    `SLIDER_MIN_REACH` wide each way (the joystick's own span); the term
+    draws its commands from the task's ranges as before, restored the
+    moment the panel exists."""
+    import dataclasses  # noqa: PLC0415
+
+    from trainnr_mjlab.envelope import COMMAND_TERM  # noqa: PLC0415
+
+    term = env.command_manager.get_term(COMMAND_TERM)
+    build = term.create_gui
+
+    def create_gui(*args: Any, **kwargs: Any) -> Any:
+        ranges = term.cfg.ranges
+        reach = {
+            axis: max(abs(v) for v in getattr(ranges, axis)) for axis in TWIST_AXES
+        }
+        term.cfg.ranges = dataclasses.replace(
+            ranges,
+            **{
+                axis: (-max(r, SLIDER_MIN_REACH), max(r, SLIDER_MIN_REACH))
+                for axis, r in reach.items()
+            },
+        )
+        try:
+            return build(*args, **kwargs)
+        finally:
+            term.cfg.ranges = ranges
+
+    term.create_gui = create_gui
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("checkpoint", type=Path, help="model_*.pt from a walk run")
@@ -145,6 +185,7 @@ def main() -> None:
         # mjlab's default binds every interface (0.0.0.0:8080): anyone on
         # the network could watch and drive it (security review, 2026-10-04)
         server = viser.ViserServer(host=VISER_HOST, label="mjlab")
+        command_sliders_that_fit(env.unwrapped)
         viewer(env, policy, viser_server=server).run()
     else:
         viewer(env, policy).run()
