@@ -8,6 +8,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 TRAINNR_TESTS = Path(__file__).resolve().parents[2] / "trainnr"
 
@@ -25,7 +26,6 @@ class TheLeggedRobot(unittest.TestCase):
         from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
             IDENTIFIED,
             MODEL_DR_BASIS,
-            TRACK_LIN_STD,
             legged_robot,
             legged_walk_env_cfg,
         )
@@ -56,22 +56,8 @@ class TheLeggedRobot(unittest.TestCase):
             self.assertAlmostEqual(robot.init_state.joint_pos["^left_knee$"], -0.4)
             self.assertEqual(robot.pose_std_standing["^left_knee$"], 0.15)
             cfg, identity = legged_walk_env_cfg(robot, law_dr_span=0.0)
-            # the velocity rewards' widths ride in the spec (#146); a spec
-            # without them (a run from before) keeps microduck's
-            narrow = legged_robot(
-                {**spec, "tracking": {"lin_std": 0.1, "ang_std": 0.25, "basis": "x"}}
-            )
-            narrow_cfg, narrow_identity = legged_walk_env_cfg(narrow, law_dr_span=0.0)
-            rewards = narrow_cfg.rewards
-            self.assertEqual(rewards["track_linear_velocity"].params["std"], 0.1)
-            self.assertEqual(rewards["track_angular_velocity"].params["std"], 0.25)
-            self.assertIn(
-                "widths 0.1 m/s and 0.25 rad/s (x)", narrow_identity["tracking"]
-            )
-            self.assertEqual(
-                cfg.rewards["track_linear_velocity"].params["std"], TRACK_LIN_STD
-            )
-            self.assertNotIn("tracking", identity)
+            self._widths_ride_in_the_spec(spec, cfg, identity)
+            self._targets_ride_in_the_spec(spec, robot, cfg, identity)
             spanned, spanned_identity = legged_walk_env_cfg(robot, law_dr_span=0.03)
             with self.assertRaisesRegex(SystemExit, "fitted actuator bundle"):
                 legged_walk_env_cfg(robot, law_dr_span=IDENTIFIED)
@@ -102,6 +88,52 @@ class TheLeggedRobot(unittest.TestCase):
         self.assertEqual(
             cfg.actions["joint_pos"].actuator_names, ("^(?!^neck_yaw$).*",)
         )
+
+    def _widths_ride_in_the_spec(self, spec: dict, cfg: Any, identity: dict) -> None:
+        from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
+            TRACK_LIN_STD,
+            legged_robot,
+            legged_walk_env_cfg,
+        )
+
+        # the velocity rewards' widths ride in the spec (#146); a spec
+        # without them (a run from before) keeps microduck's
+        narrow = legged_robot(
+            {**spec, "tracking": {"lin_std": 0.1, "ang_std": 0.25, "basis": "x"}}
+        )
+        narrow_cfg, narrow_identity = legged_walk_env_cfg(narrow, law_dr_span=0.0)
+        rewards = narrow_cfg.rewards
+        self.assertEqual(rewards["track_linear_velocity"].params["std"], 0.1)
+        self.assertEqual(rewards["track_angular_velocity"].params["std"], 0.25)
+        self.assertIn("widths 0.1 m/s and 0.25 rad/s (x)", narrow_identity["tracking"])
+        self.assertEqual(
+            cfg.rewards["track_linear_velocity"].params["std"], TRACK_LIN_STD
+        )
+        self.assertNotIn("tracking", identity)
+
+    def _targets_ride_in_the_spec(
+        self, spec: dict, robot: Any, cfg: Any, identity: dict
+    ) -> None:
+        from trainnr.tasks.walks import LEGGED_TARGETS  # noqa: PLC0415
+
+        from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
+            legged_robot,
+            legged_walk_env_cfg,
+        )
+
+        # the targets kept in the joints' ranges in training (#158); a
+        # spec without the key (a run trained before it) clips nothing
+        clipped = legged_robot({**spec, "targets": LEGGED_TARGETS})
+        self.assertEqual(clipped.target_ranges["^left_knee$"], (-2.0, 0.0))
+        self.assertNotIn("^neck_yaw$", clipped.target_ranges)  # pinned
+        self.assertEqual(robot.target_ranges, {})
+        clip_cfg, clip_identity = legged_walk_env_cfg(clipped, law_dr_span=0.0)
+        self.assertEqual(
+            clip_cfg.actions["joint_pos"].clip, dict(clipped.target_ranges)
+        )
+        self.assertEqual(clip_identity["targets"], LEGGED_TARGETS)
+        self.assertIsNone(cfg.actions["joint_pos"].clip)
+        self.assertNotIn("targets", identity)
 
     def test_the_core_knows_microducks_widths_and_commands(self) -> None:
         """trainnr's task resolves a legged walk's widths from microduck's

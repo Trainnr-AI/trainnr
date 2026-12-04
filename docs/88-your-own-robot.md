@@ -195,7 +195,11 @@ width earns most of the reward standing still, and learns to stand.
 term, and warn when it is more than half. A task names its robot by
 name, so onboarding the robot again changes what the task trains on:
 `describe_task` then says the recorded check judged the earlier revision, and
-`check_task` judges it again. The recipe is microduck's (its
+`check_task` judges it again. Each driven joint's target is clipped to the
+joint's range in training, the targets the robot's firmware lets through,
+and the deployment carries the ranges (`action.target_range`, docs/87), so
+pre-flight's check of the targets is met by the policy as trained. The
+recipe is microduck's (its
 rewards, events and PPO settings); the pose reward's widths come from
 microduck's joints by name, a middle width for names it does not know. A
 deployment whose policy drives only some joints holds the rest at the
