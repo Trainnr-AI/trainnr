@@ -78,6 +78,10 @@ from trainnr_mjlab.microduck_walk import (
 # robot's own content (its MJCF carries the gains), named as declared.
 MODEL_ACTUATORS = "{}-model-actuators@{}"
 MODEL_DR_BASIS = "none: the model's own actuators, declared, not identified"
+COMMANDS_DECLARED_ONLY = (
+    "the declared ranges only (no forward-only worlds; standing worlds only when "
+    "zero is in every range)"
+)
 # `dr_span` on the model's own actuators (#150): each world's numbers drawn
 # at every reset within the span, around the model's as written.
 MODEL_SPAN_DR_BASIS = (
@@ -175,6 +179,8 @@ class LeggedRobot:
     lin_vel_x: tuple[float, float] = LIN_VEL_X
     lin_vel_y: tuple[float, float] = LIN_VEL_Y
     ang_vel_z: tuple[float, float] = ANG_VEL_Z
+    # the task declared its own commands (microduck's otherwise)
+    own_commands: bool = False
     pose_std_standing: Mapping[str, float] = field(
         default_factory=lambda: dict(POSE_STD_STANDING)
     )
@@ -189,6 +195,10 @@ class LeggedRobot:
     # each driven joint's target clipped to its range in training (#158);
     # empty for a run trained before it (its spec says nothing)
     target_ranges: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+
+    @property
+    def command_ranges(self) -> tuple[tuple[float, float], ...]:
+        return (self.lin_vel_x, self.lin_vel_y, self.ang_vel_z)
 
 
 def legged_walk_env_cfg(  # noqa: PLR0912, PLR0915 - the recipe's knobs; one linear transcription
@@ -313,6 +323,14 @@ def legged_walk_env_cfg(  # noqa: PLR0912, PLR0915 - the recipe's knobs; one lin
         heading=None,
     )
     twist.heading_command = False
+    # A task's own commands are the only ones drawn (#157): mjlab's
+    # forward-only worlds command 0.3 m/s forward or more whatever the
+    # range (a standing task was evaluated at up to 0.26 m/s), and its
+    # standing worlds command zero, which a range may exclude.
+    if robot.own_commands:
+        twist.rel_forward_envs = 0.0
+        if not all(lo <= 0.0 <= hi for lo, hi in robot.command_ranges):
+            twist.rel_standing_envs = 0.0
 
     # Observations: actor loses base_lin_vel (critic keeps it —
     # privileged); flat terrain removes height_scan from both.
@@ -452,6 +470,8 @@ def legged_walk_env_cfg(  # noqa: PLR0912, PLR0915 - the recipe's knobs; one lin
         "dr_basis": dr_basis,
         "head": HEAD_PINNED if robot.pinned else HEAD_FREE,
     }
+    if robot.own_commands:  # drawn in the declared ranges and nowhere else (#157)
+        identity["commands"] = COMMANDS_DECLARED_ONLY
     if robot.tracking_basis:  # the velocity rewards' widths and why (#146)
         identity["tracking"] = (
             f"velocity rewards' widths {robot.track_lin_std:g} m/s and "
@@ -642,6 +662,7 @@ def legged_robot(spec: Mapping[str, Any]) -> LeggedRobot:
         without_floor=True,
         limits_file=bundle_dir / LIMITS_FILE if limits else None,
         limits_mode=str(limits.get("mode", LIMITS_TERMINATE)),
+        own_commands=bool(command),
         lin_vel_x=tuple(command.get("lin_vel_x", LIN_VEL_X)),
         lin_vel_y=tuple(command.get("lin_vel_y", LIN_VEL_Y)),
         ang_vel_z=tuple(command.get("ang_vel_z", ANG_VEL_Z)),
