@@ -180,9 +180,14 @@ class LeggedRobot:
     pose_std_walking: Mapping[str, float] = field(
         default_factory=lambda: dict(POSE_STD_WALKING)
     )
+    # the velocity rewards' widths (#146): microduck's unless the spec,
+    # resolved for this task's commands, says otherwise
+    track_lin_std: float = TRACK_LIN_STD
+    track_ang_std: float = TRACK_ANG_STD
+    tracking_basis: str = ""
 
 
-def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear transcription
+def legged_walk_env_cfg(  # noqa: PLR0912, PLR0915 - the recipe's knobs; one linear transcription
     robot: LeggedRobot,
     *,
     play: bool = False,
@@ -311,9 +316,9 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
     # Rewards: their numbers onto 1.6's terms.
     rewards = cfg.rewards
     rewards["track_linear_velocity"].weight = 2.0
-    rewards["track_linear_velocity"].params["std"] = TRACK_LIN_STD
+    rewards["track_linear_velocity"].params["std"] = robot.track_lin_std
     rewards["track_angular_velocity"].weight = 2.0
-    rewards["track_angular_velocity"].params["std"] = TRACK_ANG_STD
+    rewards["track_angular_velocity"].params["std"] = robot.track_ang_std
     rewards["upright"].weight = 2.0
     rewards["upright"].params["std"] = UPRIGHT_STD
     rewards["upright"].params["asset_cfg"].body_names = (robot.trunk,)
@@ -440,6 +445,11 @@ def legged_walk_env_cfg(  # noqa: PLR0915 - the recipe's knobs; one linear trans
         "dr_basis": dr_basis,
         "head": HEAD_PINNED if robot.pinned else HEAD_FREE,
     }
+    if robot.tracking_basis:  # the velocity rewards' widths and why (#146)
+        identity["tracking"] = (
+            f"velocity rewards' widths {robot.track_lin_std:g} m/s and "
+            f"{robot.track_ang_std:g} rad/s ({robot.tracking_basis})"
+        )
     if limits:
         identity["limits"] = limits
     return cfg, identity
@@ -494,6 +504,7 @@ SPEC_KEYS = frozenset(
         "command",
         "dr_span",
         "limits",
+        "tracking",
     }
 )
 # Above the stand keyframe's height, the reset's spread (m).
@@ -582,6 +593,7 @@ def legged_robot(spec: Mapping[str, Any]) -> LeggedRobot:
             },
         )
     command = spec.get("command") or {}
+    tracking = spec.get("tracking") or {}  # absent: a run from before #146
     actuator = str(spec.get("actuator") or MODEL)
     limits = spec.get("limits") or {}
     if actuator.startswith(LIBRARY):  # a certified bundle in the library
@@ -613,4 +625,7 @@ def legged_robot(spec: Mapping[str, Any]) -> LeggedRobot:
         ang_vel_z=tuple(command.get("ang_vel_z", ANG_VEL_Z)),
         pose_std_standing=widths(POSE_STD_STANDING, POSE_STD_FALLBACK[0]),
         pose_std_walking=widths(POSE_STD_WALKING, POSE_STD_FALLBACK[1]),
+        track_lin_std=float(tracking.get("lin_std", TRACK_LIN_STD)),
+        track_ang_std=float(tracking.get("ang_std", TRACK_ANG_STD)),
+        tracking_basis=str(tracking.get("basis", "")),
     )

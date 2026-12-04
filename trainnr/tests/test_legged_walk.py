@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from tests._extras import needs_mcp, needs_sim
@@ -179,6 +180,71 @@ class TheLeggedWalk(_InAProject):
         self.assertIn(f"checked against {first}", detail["check_stale"])
         self.assertIn(stamp("biped", find_bundle("biped")), detail["check_stale"])
         self.assertEqual(detail["next"], "check_task('w')")
+
+    def test_the_velocity_rewards_fit_the_tasks_commands(self) -> None:
+        """A small robot's commands inside microduck's 0.32 m/s width let it
+        earn most of the term standing still, and it learns to stand (#146):
+        a task's own commands get a width of half their reach; a declared
+        width is kept, and when standing would win a term, create_task and
+        check_task say so."""
+        import subprocess  # noqa: PLC0415
+
+        from tests.test_doors import _accept_task_module  # noqa: PLC0415
+        from trainnr import mcp_server  # noqa: PLC0415
+        from trainnr.project.task_ref import read_task_reference  # noqa: PLC0415
+        from trainnr.tasks.walks import (  # noqa: PLC0415
+            MICRODUCK_LIN_STD,
+            LeggedWalkSpec,
+            tracking_widths,
+        )
+
+        self._onboard("biped", biped_xml())
+        slow = {"lin_vel_x": [0.05, 0.2], "lin_vel_y": [0, 0], "ang_vel_z": [-0.5, 0.5]}
+        out = mcp_server.create_task(
+            "legged-walk", "slow", {"robot": "biped", "actuator": "model", **slow}
+        )
+        self.assertEqual(out["status"], "done", out)
+        self.assertEqual(out["tracking"]["lin_std"], 0.1)
+        self.assertEqual(out["tracking"]["ang_std"], 0.25)
+        self.assertNotIn("warning", out["tracking"])
+        wide = mcp_server.create_task(
+            "legged-walk",
+            "wide",
+            {
+                "robot": "biped",
+                "actuator": "model",
+                **slow,
+                "track_lin_std": MICRODUCK_LIN_STD,
+            },
+        )
+        self.assertIn(
+            "standing still earns 84% of track_linear_velocity",
+            wide["tracking"]["warning"],
+        )
+        defaults = tracking_widths(LeggedWalkSpec(robot="biped", actuator="model"))
+        self.assertEqual(defaults["lin_std"], MICRODUCK_LIN_STD)  # microduck's recipe
+        self.assertNotIn("warning", defaults)
+        with self.assertRaisesRegex(ValueError, "track_ang_std is a width"):
+            LeggedWalkSpec(robot="biped", actuator="model", track_ang_std=-1.0)
+
+        def smoke(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+            kwargs["stdout"].write("identity: {'actuator': 'model'}\n[smoke] done\n")
+            return subprocess.CompletedProcess(argv, 0)
+
+        ref = read_task_reference(self.project, "wide")
+        module = _accept_task_module()
+        self.assertTrue(
+            module.review_walk(
+                self.project,
+                ref.folder,
+                ref,
+                "legged",
+                run=smoke,
+                prepare=lambda argv, cwd: None,
+            )
+        )
+        record = json.loads((ref.folder / "acceptance.json").read_text())
+        self.assertIn("standing still earns", record["warnings"][0])
 
     def test_a_stand_pose_outside_the_ranges_is_refused(self) -> None:
         from trainnr import mcp_server  # noqa: PLC0415

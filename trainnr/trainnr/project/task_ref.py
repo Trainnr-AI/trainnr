@@ -150,10 +150,14 @@ def declare_task(
         spec=jsonable(asdict(spec)),
         name=name,
     )
-    return {
+    out = {
         "name": name,
         "task_id": full_id,
         "stamp": task.stamp,
         "path": str(path.parent.relative_to(project.root)),
         "overlay": jsonable(dict(overlay or {})),
     }
+    tracking = (getattr(task, "resolved", None) or {}).get("tracking")
+    if tracking:  # a legged walk's reward widths, and a warning when standing wins
+        out["tracking"] = tracking
+    return out

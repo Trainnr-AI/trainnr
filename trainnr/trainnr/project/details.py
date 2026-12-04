@@ -785,6 +785,8 @@ def _acceptance(a: dict[str, Any]) -> dict[str, Any]:
         rows.append((f"reason {i}", reason))
     for i, refusal in enumerate(a.get("refusals") or [], start=1):
         rows.append((f"refusal {i}", refusal))
+    for i, warning in enumerate(a.get("warnings") or [], start=1):
+        rows.append((f"warning {i}", warning))
     return _kv(
         "Acceptance",
         rows,

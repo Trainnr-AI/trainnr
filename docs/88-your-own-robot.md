@@ -185,7 +185,14 @@ default), `dr_span` (the randomization span, 0.10 unless set, 0 for none: around
 an actuator bundle's fit, or, with `actuator: "model"`, around the model's own
 numbers, each world drawing its position and velocity gains, torque limits and
 the driven joints' damping and friction loss within ±span at every reset; the
-run's `dr_basis` says which), `episode_s`, `trials`. A task names its robot by
+run's `dr_basis` says which), `episode_s`, `trials`, and `track_lin_std` and
+`track_ang_std`, the velocity rewards' widths (m/s, rad/s). Left unset, a walk
+on microduck's commands keeps microduck's widths (0.32 m/s, 0.71 rad/s), and a
+walk on commands of its own gets half their fastest speed and turn, never
+wider than microduck's: a slow robot whose every command sits inside a wide
+width earns most of the reward standing still, and learns to stand.
+`create_task` and `check_task` say what standing still would earn of each
+term, and warn when it is more than half. A task names its robot by
 name, so onboarding the robot again changes what the task trains on:
 `describe_task` then says the recorded check judged the earlier revision, and
 `check_task` judges it again. The recipe is microduck's (its
