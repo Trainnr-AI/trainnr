@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -65,7 +65,11 @@ class EpisodeRecord:
     started identically. `seed` is what the runner passed (LeRobot's
     `seed + i`), None when the harness drove the trial by index. `steps`
     is physics steps executed. `events` is reserved for milestones
-    (docs/76 row 39) — empty until they land.
+    (docs/76 row 39) — empty until they land. `scenario` is what the
+    trial was given beyond its start, where the harness records it (the
+    walk's per-trial streams, trainnr_mjlab.trial_streams): its digest and
+    schedule, so two rows' pairing is checked, not assumed; empty for rows
+    from before it or from harnesses without it.
     """
 
     source: str  # the task/scene as name@hash
@@ -81,6 +85,7 @@ class EpisodeRecord:
     # body -> check -> passed, for the protocol's declared placements
     # (physics/placement.py); empty when the protocol declares none.
     placement: Mapping[str, Mapping[str, bool]] = field(default_factory=dict)
+    scenario: Mapping[str, Any] = field(default_factory=dict)
     timestamp: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -156,6 +161,9 @@ def append_records(path: Path, records: Iterable[EpisodeRecord]) -> None:
             handle.write(json.dumps(asdict(record), allow_nan=False) + "\n")
 
 
+KNOWN = frozenset(f.name for f in fields(EpisodeRecord))
+
+
 def read_records(path: Path) -> tuple[EpisodeRecord, ...]:
     rows = []
     with path.open(encoding="utf-8") as handle:
@@ -163,7 +171,11 @@ def read_records(path: Path) -> tuple[EpisodeRecord, ...]:
             if line.strip():
                 row = json.loads(line)
                 row["events"] = tuple(row.get("events", ()))
-                rows.append(EpisodeRecord(**row))
+                # A row from a newer harness may carry fields this version
+                # does not know: keep the known ones, not refuse the row.
+                rows.append(
+                    EpisodeRecord(**{k: v for k, v in row.items() if k in KNOWN})
+                )
     return tuple(rows)
 
 

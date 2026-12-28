@@ -300,6 +300,13 @@ def main() -> None:  # noqa: PLR0915 - one CLI, each knob named
         "intervals; the run's identity names it (trainnr_mjlab.fit_walk; the Go2)",
     )
     parser.add_argument(
+        "--fit-point",
+        action="store_true",
+        help="with --fit: hold the joints at the fit's estimates and draw only what "
+        "the declared recipe draws (gains and armature), so the run differs from a "
+        "declared one in the joint values alone",
+    )
+    parser.add_argument(
         "--legged-spec",
         type=Path,
         default=None,
@@ -337,6 +344,7 @@ def main() -> None:  # noqa: PLR0915 - one CLI, each knob named
         scene=args.scene,
         cameras=not args.no_cameras,
         fit=args.fit,
+        fit_point=args.fit_point,
     )
     identity = with_command_lag(cfg, identity, args.lag_dr_ms)
     print(

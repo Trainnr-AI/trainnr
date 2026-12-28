@@ -544,6 +544,13 @@ def cross_world_word(judge_in_fit: str) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--shared-stream",
+        action="store_true",
+        help="draw every trial from mjlab's one shared random stream, as every "
+        "judgment before 2026-10-16 did (to reproduce one); by default each "
+        "trial has its own stream and its scenario on its row",
+    )
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument(
         "--project",
@@ -895,6 +902,17 @@ def judge(args: argparse.Namespace, run: Tracker) -> None:  # noqa: PLR0912, PLR
         map_location=device,
     )
     policy: Any = runner.get_inference_policy(device=device)
+    streams = None
+    if not args.shared_stream:
+        # Each trial its own random stream (trainnr_mjlab.trial_streams):
+        # without it, a fall anywhere moved every later command and push.
+        from trainnr_mjlab.trial_streams import (  # noqa: PLC0415
+            TRIAL_STREAMS,
+            TrialStreams,
+        )
+
+        streams = TrialStreams.install(env.unwrapped, args.seed)
+        protocol["trial_streams"] = TRIAL_STREAMS
     if args.delay:
         # The teacher's delay margin, the way the student's budget is
         # measured (docs/e2e-research/71 E1): its action from the
@@ -965,9 +983,11 @@ def judge(args: argparse.Namespace, run: Tracker) -> None:  # noqa: PLR0912, PLR
                 {"index": 1, "name": "tracked", "passed": outcome.tracked},
             ),
             variations={
-                "mean_err_mps": round(outcome.mean_err, 4),
-                "mean_cmd_mps": round(outcome.mean_cmd, 4),
-                "err_ratio": round(outcome.err_ratio, 4),
+                # Full precision: success is a strict bound on err_ratio,
+                # and a rounded 0.5 cannot say which side it fell.
+                "mean_err_mps": outcome.mean_err,
+                "mean_cmd_mps": outcome.mean_cmd,
+                "err_ratio": outcome.err_ratio,
                 **(outcome.smoothness.columns() if outcome.smoothness else {}),
                 **(
                     {"limit_steps": outcome.limit_steps}
@@ -975,6 +995,14 @@ def judge(args: argparse.Namespace, run: Tracker) -> None:  # noqa: PLR0912, PLR
                     else {}
                 ),
             },
+            scenario=(
+                {
+                    "digest": streams.digest(trial, outcome.steps),
+                    "schedule": streams.schedule(trial, outcome.steps),
+                }
+                if streams is not None
+                else {}
+            ),
         )
         for trial, outcome in enumerate(outcomes)
     ]
