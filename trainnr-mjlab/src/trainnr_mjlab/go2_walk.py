@@ -412,26 +412,32 @@ def go2_flat_env_cfg(
     return cfg
 
 
-def _with_actuator_dr(
+def _with_actuator_dr(  # noqa: PLR0913 - the study's knobs, each named
     cfg: ManagerBasedRlEnvCfg,
     *,
     dr_span: float | None,
     pin_scale: float | None,
     pin_only: tuple[str, ...] | None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> dict[str, str]:
     """The study's actuator randomization around the declared gains,
     added to the config; returns the identity it gives the run. `fit`:
     a fit's stamp (or its recording's) in the bundle - the joints take
     its estimates, its intervals replace the declared armature scaling,
     and the gains keep the declared span (a fit measures the joints, not
-    the controller)."""
+    the controller). `fit_point`: the joints at the fit's estimates with
+    the declared recipe's draws and no others, so a run differs from a
+    declared one in the joint values alone (the fitted recipe also draws
+    damping and friction)."""
+    if fit_point and fit is None:
+        raise ValueError("fit_point needs a fit: the joints at whose estimates?")
     events, dr_basis = actuator_dr_events(
         dr_span=dr_span,
         pin_scale=pin_scale,
         pin_only=pin_only,
         gains=DECLARED_GAINS,
-        scaled=GAINS_ONLY if fit is not None else SCALED,
+        scaled=GAINS_ONLY if fit is not None and not fit_point else SCALED,
     )
     identity: dict[str, str] = {}
     if fit is not None:
@@ -445,9 +451,15 @@ def _with_actuator_dr(
 
         record = resolve(bundle_dir(), fit)
         cfg.scene.entities[ROBOT_ENTITY] = go2_robot_cfg(record)
-        events.pop(ARMATURE_EVENT, None)  # the fit's own draw replaces it
-        events.update(dr_events(record))
-        dr_basis = f"{basis_text(record)}; gains: {dr_basis}"
+        if fit_point:  # the declared draws, now around the fit's armature
+            dr_basis = (
+                f"fit {fit_stamp(record)} at its estimates, no joint-term draws; "
+                f"{dr_basis} (the armature's scale around the fit's estimates)"
+            )
+        else:
+            events.pop(ARMATURE_EVENT, None)  # the fit's own draw replaces it
+            events.update(dr_events(record))
+            dr_basis = f"{basis_text(record)}; gains: {dr_basis}"
         identity = {
             Identity.FIT: fit_stamp(record),
             Identity.FIT_BASIS: record.basis or "unrecorded",
@@ -478,16 +490,23 @@ def go2_walk_env_cfg(  # noqa: PLR0913 - the walk's knobs, each named
     pin_only: tuple[str, ...] | None = None,
     legacy_actor: bool = False,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> tuple[ManagerBasedRlEnvCfg, dict[str, str]]:
     """The Go2 flat walk with the study's actuator randomization around
     the declared gains, and its identity; `fit` (a fit's stamp in the
-    bundle): the joints at the fit, randomized over its intervals."""
+    bundle): the joints at the fit, randomized over its intervals, or with
+    `fit_point` held at its estimates under the declared draws."""
     from trainnr_mjlab.scene_stage import unrender_splats  # noqa: PLC0415
 
     cfg = go2_flat_env_cfg(play=play, legacy_actor=legacy_actor)
     unrender_splats()  # a plane after a scene in one process sees no splats
     identity = _with_actuator_dr(
-        cfg, dr_span=dr_span, pin_scale=pin_scale, pin_only=pin_only, fit=fit
+        cfg,
+        dr_span=dr_span,
+        pin_scale=pin_scale,
+        pin_only=pin_only,
+        fit=fit,
+        fit_point=fit_point,
     )
     identity[Identity.ACTOR] = ACTOR_LEGACY if legacy_actor else ACTOR_DEPLOYABLE
     return cfg, identity

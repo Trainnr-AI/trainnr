@@ -45,17 +45,22 @@ import math
 from pathlib import Path
 
 from mjlab.envs import ManagerBasedRlEnvCfg
+from trainnr.bundles.locate import robots_dir
 from trainnr.paths import checkout
 
 # The checkout: `$TRAINNR_REPO`, else the ancestor that carries trainnr.
 REPO = checkout()
-ROBOT_DIR = REPO / "robots" / "microduck"
+# The robot library: `$TRAINNR_ROBOTS_DIR`, else the checkout's robots/
+# (trainnr.bundles.locate), so a checkpoint can be judged against the
+# robot files it trained on.
+ROBOTS = robots_dir()
+ROBOT_DIR = ROBOTS / "microduck"
 MODEL_FILE = "robot_walk.xml"
-XL330_BUNDLE = REPO / "robots" / "actuator-bundles" / "xl330.m6.bundle.json"
+XL330_BUNDLE = ROBOTS / "actuator-bundles" / "xl330.m6.bundle.json"
 # Our refit of the same model on Rhoban's public logs, with its
 # bootstrap interval (docs/e2e-research/72): the bundle the
 # identified-interval arm and its own point arm train on.
-XL330_REFIT_BUNDLE = REPO / "robots" / "actuator-bundles" / "xl330-refit.m6.bundle.json"
+XL330_REFIT_BUNDLE = ROBOTS / "actuator-bundles" / "xl330-refit.m6.bundle.json"
 
 # The bundle's actuated joints — everything but the freejoint; all
 # fourteen are XL330s (57 §2, confirmed against the compiled model).

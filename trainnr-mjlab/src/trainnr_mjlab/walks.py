@@ -93,6 +93,7 @@ def _no_scene(  # noqa: PLR0913, PLR0917 - the door keywords every walk takes, r
     camera_in_actor: bool,
     camera_size: tuple[int, int] | None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> None:
     """The scene stage and its camera are the Go2's so far (docs/78 E2),
     and only the Go2 has an earlier actor recipe; the other walks take
@@ -104,7 +105,7 @@ def _no_scene(  # noqa: PLR0913, PLR0917 - the door keywords every walk takes, r
         )
     if legacy_actor:
         raise TypeError(f"the {robot} walk has no earlier actor recipe")
-    if fit is not None:
+    if fit is not None or fit_point:
         raise ValueError(
             f"the {robot} walk takes no joint fit yet (trainnr_mjlab.fit_walk: the Go2)"
         )
@@ -124,6 +125,7 @@ def _microduck_env(  # noqa: PLR0913 - the walk's knobs, named
     camera_in_actor: bool = True,
     camera_size: tuple[int, int] | None = None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> tuple[Any, dict[str, str]]:
     from trainnr_mjlab.microduck_walk import (  # noqa: PLC0415
         PIN_AXES,
@@ -131,7 +133,14 @@ def _microduck_env(  # noqa: PLR0913 - the walk's knobs, named
     )
 
     _no_scene(
-        "microduck", scene, cameras, legacy_actor, camera_in_actor, camera_size, fit
+        "microduck",
+        scene,
+        cameras,
+        legacy_actor,
+        camera_in_actor,
+        camera_size,
+        fit,
+        fit_point,
     )
 
     return microduck_walk_env_cfg(
@@ -206,6 +215,7 @@ def _legged_env(  # noqa: PLR0913 - the walk's knobs, named
     camera_in_actor: bool = True,
     camera_size: tuple[int, int] | None = None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> tuple[Any, dict[str, str]]:
     from trainnr_mjlab.legged_walk import (  # noqa: PLC0415
         legged_robot,
@@ -215,7 +225,14 @@ def _legged_env(  # noqa: PLR0913 - the walk's knobs, named
 
     spec = adopted_legged()
     _no_scene(
-        spec["robot"], scene, cameras, legacy_actor, camera_in_actor, camera_size, fit
+        spec["robot"],
+        scene,
+        cameras,
+        legacy_actor,
+        camera_in_actor,
+        camera_size,
+        fit,
+        fit_point,
     )
     held = "pinned" if spec.get("pinned_joints") else "free"
     if bundle is not None or head not in ("free", held):
@@ -276,10 +293,20 @@ def _go1_env(  # noqa: PLR0913 - the walk's knobs, named
     camera_in_actor: bool = True,
     camera_size: tuple[int, int] | None = None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> tuple[Any, dict[str, str]]:
     from trainnr_mjlab.go1_walk import PIN_AXES, go1_walk_env_cfg  # noqa: PLC0415
 
-    _no_scene("go1", scene, cameras, legacy_actor, camera_in_actor, camera_size, fit)
+    _no_scene(
+        "go1",
+        scene,
+        cameras,
+        legacy_actor,
+        camera_in_actor,
+        camera_size,
+        fit,
+        fit_point,
+    )
     if bundle is not None:
         raise ValueError("the Go1 walk has no actuator bundle to swap (derived PD)")
     if isinstance(dr_span, str):  # "identified" names the bundle's interval
@@ -327,6 +354,7 @@ def _go2_env(  # noqa: PLR0913 - the walk's knobs, each named
     camera_in_actor: bool = True,
     camera_size: tuple[int, int] | None = None,
     fit: str | None = None,
+    fit_point: bool = False,
 ) -> tuple[Any, dict[str, str]]:
     from trainnr_mjlab.go1_walk import PIN_AXES  # noqa: PLC0415
     from trainnr_mjlab.go2_walk import (  # noqa: PLC0415
@@ -346,6 +374,8 @@ def _go2_env(  # noqa: PLR0913 - the walk's knobs, each named
     if scene is not None:  # the walk on a captured scene (docs/78 E2)
         if legacy_actor:
             raise TypeError("the scene walk has no earlier actor recipe")
+        if fit_point:
+            raise ValueError("the scene walk has no fit-point control yet")
         return go2_scene_env_cfg(
             scene,
             play=play,
@@ -364,6 +394,7 @@ def _go2_env(  # noqa: PLR0913 - the walk's knobs, each named
         pin_only=_axis(PIN_AXES, pin_axis),
         legacy_actor=legacy_actor,
         fit=fit,
+        fit_point=fit_point,
     )
 
 

@@ -65,6 +65,43 @@ class TheGo2Cfg(unittest.TestCase):
         self.assertEqual(model.nkey, 1)
 
 
+FIT = "fit@0ad6202797c5"  # the public chirp's fit in the project's bundle
+
+
+@unittest.skipUnless(
+    (PROJECT / "robots" / "go2" / "go2.xml").is_file(), "no go2-walk project"
+)
+class TheFitPointControl(unittest.TestCase):
+    """The fit-point control: the joints at the fit's estimates
+    under the declared recipe's draws, so a run differs from a declared one
+    in the joint values alone."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        use_project(PROJECT)
+        cls.cfg, cls.identity = go2_walk_env_cfg(fit=FIT, fit_point=True)
+        cls.drawn, _ = go2_walk_env_cfg(fit=FIT)
+
+    def test_it_draws_what_the_declared_recipe_draws_and_nothing_else(self) -> None:
+        declared, _ = go2_walk_env_cfg()
+        self.assertEqual(
+            {n for n in self.cfg.events if n.startswith("actuator_")},
+            {n for n in declared.events if n.startswith("actuator_")},
+        )
+        self.assertFalse([n for n in self.cfg.events if n.startswith("fit_")])
+        self.assertTrue([n for n in self.drawn.events if n.startswith("fit_")])
+
+    def test_the_identity_names_the_fit_and_says_it_is_held(self) -> None:
+        self.assertEqual(self.identity["fit"], FIT)
+        self.assertIn(
+            "at its estimates, no joint-term draws", self.identity["dr_basis"]
+        )
+
+    def test_a_point_without_a_fit_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "fit_point needs a fit"):
+            go2_walk_env_cfg(fit_point=True)
+
+
 class TheRegistry(unittest.TestCase):
     def test_go2_is_a_walk_and_needs_no_bundle(self) -> None:
         self.assertIn("go2", ROBOTS)
